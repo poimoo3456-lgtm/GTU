@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>GTU Gaming - ระบบเติมเกม (Auto)</title>
+  <style>
+    body {font-family: Arial, sans-serif; margin:0; background:#0f172a; color:white}
+    header {padding:15px; text-align:center; background:#1e293b; font-size:20px; font-weight:bold}
+    .tabs {display:flex; justify-content:center; gap:10px; margin:15px; flex-wrap:wrap}
+    .tabs button {padding:10px 15px; border:none; border-radius:8px; cursor:pointer}
+    .box {background:#1e293b; margin:15px auto; padding:20px; border-radius:12px; max-width:460px}
+    input, select, button {width:100%; padding:10px; margin-top:10px; border-radius:8px; border:none}
+    button {background:#22c55e; color:white; font-weight:bold}
+    .hidden {display:none}
+    .item {background:#334155; padding:10px; margin-top:8px; border-radius:8px}
+    img.qr {width:220px; height:220px; display:block; margin:10px auto}
+  </style>
+</head>
+<body>
+
+<header>🎮 GTU Gaming ระบบเติมเกมอัตโนมัติ</header>
+
+<div class="tabs">
+  <button onclick="showTab('login')">สมาชิก</button>
+  <button onclick="showTab('wallet')">เติมเงิน</button>
+  <button onclick="showTab('topup')">เติมเกม</button>
+  <button onclick="showTab('agent')">ตัวแทน</button>
+  <button onclick="showTab('admin')">แอดมิน</button>
+</div>
+
+<div id="login" class="box">
+  <h3>สมัคร / ล็อกอิน</h3>
+  <input type="email" id="email" placeholder="Email">
+  <input type="password" id="password" placeholder="Password">
+  <input type="text" id="ref" placeholder="รหัสตัวแทน (ถ้ามี)">
+  <button onclick="register()">สมัคร</button>
+  <button onclick="login()">เข้าสู่ระบบ</button>
+  <div id="loginMsg"></div>
+</div>
+
+<div id="wallet" class="box hidden">
+  <h3>เติมเงินด้วย QR PromptPay</h3>
+  <div id="balance">ยอดเงิน: 0</div>
+  <input type="number" id="qrAmount" placeholder="จำนวนเงิน">
+  <button onclick="createQR()">สร้าง QR</button>
+  <img id="qrImg" class="qr" />
+  <input type="file" id="slipFile" accept="image/*">
+  <button onclick="uploadSlip()">อัปโหลดสลิป</button>
+  <div id="walletMsg"></div>
+</div>
+
+<div id="topup" class="box hidden">
+  <h3>เติมเกม (FF / ROV)</h3>
+  <input type="text" id="gameId" placeholder="UID เกม">
+  <select id="game">
+    <option value="ff">Free Fire</option>
+    <option value="rov">ROV</option>
+  </select>
+  <select id="amount">
+    <option value="50">50 บาท</option>
+    <option value="100">100 บาท</option>
+    <option value="300">300 บาท</option>
+  </select>
+  <button onclick="topup()">เติม</button>
+  <div id="topupMsg"></div>
+</div>
+
+<div id="agent" class="box hidden">
+  <h3>ระบบตัวแทน</h3>
+  <div>รหัสแนะนำของคุณ:</div>
+  <div id="myRef"></div>
+  <div>คอมมิชชั่นสะสม:</div>
+  <div id="commission">0</div>
+</div>
+
+<div id="admin" class="box hidden">
+  <h3>แอดมิน</h3>
+  <input type="password" id="adminPass" placeholder="รหัส">
+  <button onclick="adminLogin()">เข้า</button>
+  <div id="orders"></div>
+</div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/12.9.0/firebase-app.js";
+import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/12.9.0/firebase-auth.js";
+import { getFirestore, doc, setDoc, getDoc, updateDoc, collection, addDoc, getDocs } from "https://www.gstatic.com/firebasejs/12.9.0/firebase-firestore.js";
+
+// ====== CONFIG ======
+const firebaseConfig = {
+  apiKey: "AIzaSyC1aF-9OCo3004iieigMdx5KcSdWuuAgqI",
+  authDomain: "gtu-gaming-899a5.firebaseapp.com",
+  projectId: "gtu-gaming-899a5",
+  storageBucket: "gtu-gaming-899a5.firebasestorage.app",
+  messagingSenderId: "59409835772",
+  appId: "1:59409835772:web:7aa40af28611189563d979"
+};
+
+const SLIPOK_API = "SLIPOKR05GIIH"; // SlipOK
+const PROMPTPAY_ID = "0800000000"; // 🔴 ใส่เบอร์หรือพร้อมเพย์พ่อครู
+const GAME_API_KEY = "PUT_GAME_API_KEY"; // 🔴 ใส่ API ร้านเติมเกม
+
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+
+let currentUser = null;
+
+window.showTab = function(tab){
+  document.querySelectorAll('.box').forEach(el=>el.classList.add('hidden'));
+  document.getElementById(tab).classList.remove('hidden');
+}
+
+// ===== สมาชิก =====
+window.register = async function(){
+  let e = email.value;
+  let p = password.value;
+  let r = ref.value || null;
+  let user = await createUserWithEmailAndPassword(auth, e, p);
+  let myRefCode = user.user.uid.substring(0,6);
+  await setDoc(doc(db, "users", user.user.uid), {wallet:0, ref:r, myRef:myRefCode, commission:0});
+  loginMsg.innerHTML = "สมัครสำเร็จ";
+}
+
+window.login = async function(){
+  let e = email.value;
+  let p = password.value;
+  await signInWithEmailAndPassword(auth, e, p);
+}
+
+onAuthStateChanged(auth, async (user)=>{
+  if(user){
+    currentUser = user;
+    let refDoc = doc(db, "users", user.uid);
+    let snap = await getDoc(refDoc);
+    let data = snap.data();
+    balance.innerHTML = "ยอดเงิน: " + data.wallet + " บาท";
+    myRef.innerHTML = data.myRef;
+    commission.innerHTML = data.commission || 0;
+  }
+});
+
+// ===== QR PromptPay =====
+window.createQR = function(){
+  let amount = document.getElementById('qrAmount').value;
+  if(!amount) return alert('ใส่จำนวน');
+  let payload = `PROMPTPAY:${PROMPTPAY_ID}|${amount}`;
+  document.getElementById('qrImg').src = `https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${encodeURIComponent(payload)}`;
+}
+
+// ===== อัปโหลดสลิป =====
+window.uploadSlip = async function(){
+  if(!currentUser) return alert("ล็อกอินก่อน");
+  let file = document.getElementById("slipFile").files[0];
+  if(!file) return alert("เลือกสลิปก่อน");
+  walletMsg.innerHTML = "กำลังตรวจสอบ...";
+
+  let formData = new FormData();
+  formData.append("file", file);
+
+  let res = await fetch("https://api.slipok.com/api/line/apikey/verify", {
+    method: "POST",
+    headers: {"Authorization": "Bearer " + SLIPOK_API},
+    body: formData
+  });
+
+  let data = await res.json();
+  if(data.success){
+    let amount = parseFloat(data.data.amount);
+    let refDoc = doc(db, "users", currentUser.uid);
+    let snap = await getDoc(refDoc);
+    let money = snap.data().wallet || 0;
+    await updateDoc(refDoc, {wallet: money + amount});
+    balance.innerHTML = "ยอดเงิน: " + (money + amount) + " บาท";
+    walletMsg.innerHTML = "เติมเงินสำเร็จ " + amount + " บาท";
+  }else{
+    walletMsg.innerHTML = "สลิปไม่ถูกต้อง";
+  }
+}
+
+// ===== เติมเกมจริง =====
+async function callGameAPI(game, uid, amount){
+  // 🔴 ตัวอย่าง (ต้องเปลี่ยนตามร้าน API จริง)
+  return fetch("https://example-game-api.com/topup", {
+    method:"POST",
+    headers:{"Content-Type":"application/json","Authorization":"Bearer "+GAME_API_KEY},
+    body: JSON.stringify({game, uid, amount})
+  }).then(r=>r.json());
+}
+
+window.topup = async function(){
+  let uidGame = gameId.value;
+  let game = document.getElementById('game').value;
+  let amount = parseInt(document.getElementById('amount').value);
+
+  let refDoc = doc(db, "users", currentUser.uid);
+  let snap = await getDoc(refDoc);
+  let data = snap.data();
+  if(data.wallet < amount) return topupMsg.innerHTML = "เงินไม่พอ";
+
+  // หักเงิน
+  await updateDoc(refDoc, {wallet: data.wallet - amount});
+
+  // เรียก API เติมเกม
+  let result = await callGameAPI(game, uidGame, amount);
+
+  await addDoc(collection(db, "orders"), {
+    user: currentUser.email,
+    gameId: uidGame,
+    game,
+    amount,
+    time: new Date().toLocaleString(),
+    result
+  });
+
+  topupMsg.innerHTML = "เติมสำเร็จ";
+
+  // คอมมิชชั่นตัวแทน 5%
+  if(data.ref){
+    let q = await getDocs(collection(db, "users"));
+    q.forEach(async d=>{
+      if(d.data().myRef === data.ref){
+        let c = d.data().commission || 0;
+        await updateDoc(doc(db,"users",d.id),{commission:c + amount*0.05});
+      }
+    });
+  }
+}
+
+window.adminLogin = async function(){
+  if(adminPass.value !== "1669") return alert("รหัสผิด");
+  let querySnapshot = await getDocs(collection(db, "orders"));
+  let html="";
+  querySnapshot.forEach((doc)=>{
+    let o = doc.data();
+    html += `<div class='item'>${o.user}<br>${o.game}<br>${o.gameId}<br>${o.amount}</div>`;
+  });
+  orders.innerHTML = html;
+}
+</script>
+
+</body>
+</html>
